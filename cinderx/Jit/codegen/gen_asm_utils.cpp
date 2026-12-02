@@ -7,6 +7,11 @@
 
 using namespace asmjit;
 
+#if defined(CINDER_AARCH64) && PY_VERSION_HEX < 0x030C0000
+extern "C" uint8_t Ci_JitGraveyardPending311;
+extern "C" PyObject* Ci_JitShell311_SweepGraveyardOnReturn(PyObject* result);
+#endif
+
 namespace jit::codegen {
 
 namespace {
@@ -44,5 +49,33 @@ void emitCall(Environ& env, uint64_t func, const jit::lir::Instruction* instr) {
 #endif
   recordDebugEntry(env, instr);
 }
+
+#if defined(CINDER_AARCH64) && PY_VERSION_HEX < 0x030C0000
+void emitGraveyardReturn311(Environ& env, bool frame_count_in_x10) {
+  auto* as = env.as;
+  Label ret = as->newLabel();
+  Label sweep = as->newLabel();
+  if (frame_count_in_x10) {
+    as->cbnz(a64::x10, ret);
+  }
+  auto pending = reinterpret_cast<uint64_t>(&Ci_JitGraveyardPending311);
+  auto label = env.const_pool_labels.find(pending);
+  if (label == env.const_pool_labels.end()) {
+    label = env.const_pool_labels.emplace(pending, as->newLabel()).first;
+  }
+  as->ldr(a64::x16, a64::ptr(label->second));
+  as->ldrb(a64::w16, a64::ptr(a64::x16));
+  as->cbnz(a64::w16, sweep);
+  as->bind(ret);
+  as->ret(arch::lr);
+  as->bind(sweep);
+  // A tail branch leaves LR pointing at the original caller and keeps the
+  // result in x0. The sweep can free the code that emitted this branch.
+  as->mov(
+      a64::x16,
+      reinterpret_cast<uint64_t>(&Ci_JitShell311_SweepGraveyardOnReturn));
+  as->br(a64::x16);
+}
+#endif
 
 } // namespace jit::codegen

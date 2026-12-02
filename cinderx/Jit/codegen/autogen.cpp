@@ -1330,6 +1330,13 @@ void translateEpilogueEnd(Environ* env, const Instruction* instr) {
   }
   as->mov(a64::sp, arch::fp);
   as->ldp(arch::fp, arch::lr, a64::ptr_post(a64::sp, arch::kFrameRecordSize));
+#if PY_VERSION_HEX < 0x030C0000
+  // A primitive body can still return to a boxing wrapper in this artifact.
+  if (env->code_rt->activeFrameCounted() && !is_primitive) {
+    emitGraveyardReturn311(*env, /* frame_count_in_x10 */ true);
+    return;
+  }
+#endif
   as->ret(arch::lr);
 #else
   CINDER_UNSUPPORTED

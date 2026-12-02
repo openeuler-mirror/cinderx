@@ -1698,6 +1698,15 @@ void NativeGenerator::generateFunctionExit() {
 #elif defined(CINDER_AARCH64)
   as_->mov(a64::sp, arch::fp);
   as_->ldp(arch::fp, arch::lr, a64::ptr_post(a64::sp, arch::kFrameRecordSize));
+#if PY_VERSION_HEX < 0x030C0000
+  // Binding helpers can retire artifacts while protecting their return into
+  // the prologue. Their activation has ended by the time we restore LR.
+  // Only the object-returning prologue has no enclosing boxing wrapper.
+  if (!func_->returnsPrimitive()) {
+    emitGraveyardReturn311(env_, /* frame_count_in_x10 */ false);
+    return;
+  }
+#endif
   as_->ret(arch::lr);
 #else
   CINDER_UNSUPPORTED
