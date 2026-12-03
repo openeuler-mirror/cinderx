@@ -26,4 +26,10 @@ void emitCall(
     const jit::lir::Instruction* instr);
 void emitCall(Environ& env, uint64_t func, const jit::lir::Instruction* instr);
 
+#if defined(CINDER_AARCH64) && PY_VERSION_HEX < 0x030C0000
+// Finish an object return after the original SP, FP and LR are restored.
+// The body exit already has the decremented active frame count in x10.
+void emitGraveyardReturn311(Environ& env, bool frame_count_in_x10);
+#endif
+
 } // namespace jit::codegen
