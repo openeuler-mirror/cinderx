@@ -2136,8 +2136,8 @@ class CanaryExecute311Test(unittest.TestCase):
             _cinderx.install_frame_evaluator()
             import cinderjit
 
-            def lifetime():
-                return _cinderx._jit311_lifetime_stats()
+            # Read the counters without entering another Python frame.
+            lifetime = _cinderx._jit311_lifetime_stats
 
             def churn(n):
                 # Fresh compilations and retirements reuse freed code memory.
@@ -2177,14 +2177,29 @@ class CanaryExecute311Test(unittest.TestCase):
                 assert cinderjit.force_compile(victim) is True
                 assert cinderjit.is_jit_compiled(victim)
                 assert victim(scenario) == 42
-                # The next evaluator frame entered with no counted frame
-                # live -- this call -- is the safe point that destroys the
-                # parked artifact; a retirement through __dict__ (whose
-                # uninstall is part of that destruction) completes there.
+                # The caller must have reclaimed the parked artifact before
+                # execution continues, including the uninstall after clear.
                 stats = lifetime()
                 assert stats == {"active_frames": 0, "graveyard": 0}, stats
                 assert not cinderjit.is_jit_compiled(victim)
                 assert victim(lambda: None) == 42
+
+            failure = ValueError("retired before raising")
+
+            def retire_and_raise():
+                assert cinderjit.force_uncompile(victim) is True
+                assert lifetime()["graveyard"] >= 1, lifetime()
+                raise failure
+
+            assert cinderjit.force_compile(victim) is True
+            try:
+                victim(retire_and_raise)
+            except ValueError as exc:
+                stats = lifetime()
+                assert stats == {"active_frames": 0, "graveyard": 0}, stats
+                assert exc is failure
+            else:
+                raise AssertionError("compiled caller lost the exception")
 
             # The cycle collector: a function reachable only through its own
             # module cycle (globals -> function -> globals) has that cycle

@@ -557,10 +557,11 @@ extern "C" void Ci_JitShell311_RefreshDirectEntryGate(void) {
 // is dropped while any such frame is live is not destroyed: its dealloc
 // resurrects it onto the graveyard, and the graveyard is swept -- the
 // deferred destruction runs -- at the next safe point with no machine-code
-// frame on any stack (compile, uncompile, finalize, or the next evaluator
-// frame).  This covers every release path -- force_uncompile, clearing the
-// function's __dict__, GC, artifact replacement, ROI backoff from a deopt --
-// in one place, and the graveyard drains as soon as the stack unwinds.
+// frame on any stack. The last generated frame can transfer directly to
+// the sweep after restoring its caller. Interpreter entry, compile, uncompile
+// and finalize are also safe points.
+// This covers every release path -- force_uncompile, clearing the function's
+// __dict__, GC, artifact replacement, ROI backoff from a deopt -- in one place.
 extern "C" uint8_t Ci_JitGraveyardPending311 = 0;
 
 namespace {
@@ -599,6 +600,9 @@ extern "C" void Ci_JitShell311_SweepGraveyard(void) {
       g_artifact_graveyard_head == nullptr) {
     return;
   }
+  // A call can return here with an exception still awaiting propagation.
+  PyObject *type, *value, *traceback;
+  PyErr_Fetch(&type, &value, &traceback);
   // Detach the whole chain first: a destructor can run Python that compiles
   // or retires other functions; those arrive on the fresh chain and are
   // swept by the next call.
@@ -612,7 +616,15 @@ extern "C" void Ci_JitShell311_SweepGraveyard(void) {
     Py_DECREF(dead);
     dead = next;
   }
+  PyErr_Restore(type, value, traceback);
 }
+
+#if defined(CINDER_AARCH64)
+extern "C" PyObject* Ci_JitShell311_SweepGraveyardOnReturn(PyObject* result) {
+  Ci_JitShell311_SweepGraveyard();
+  return result;
+}
+#endif
 
 extern "C" size_t Ci_JitShell311_GraveyardSize(void) {
   return g_artifact_graveyard_size;
