@@ -1,0 +1,14 @@
+label: CinderX用户指南
+isManual: true
+description: 高性能Python运行时扩展，通过JIT即时编译与字节码优化提升程序执行效率。
+sections:
+   - label: CinderX用户指南
+     sections:
+      - label: 快速入门
+        href: ./quick_start.md
+      - label: 安装与部署
+        href: ./installation_guide.md
+      - label: 源码构建指南
+        href: ./compilation_build_guide.md
+      - label: 用户指南
+        href: ./user_guide.md
